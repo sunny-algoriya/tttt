@@ -12,6 +12,7 @@ export default function TransactionList({
   onEdit,
   onDelete,
   onSplit,
+  onItems,
 }) {
   // Preserve the upstream order (which is "newest first") and bucket into
   // (year, month) groups. We use a Map so insertion order is stable.
@@ -81,6 +82,7 @@ export default function TransactionList({
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onSplit={onSplit}
+                onItems={onItems}
               />
             ))}
           </div>

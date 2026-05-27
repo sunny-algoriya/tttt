@@ -20,6 +20,7 @@ import CategoryPersonFilterFields from "../components/CategoryPersonFilterFields
 import Modal from "../components/Modal.jsx";
 import Spinner from "../components/Spinner.jsx";
 import TransactionForm from "../components/TransactionForm.jsx";
+import TransactionItemsEditor from "../components/TransactionItemsEditor.jsx";
 import TransactionList from "../components/TransactionList.jsx";
 import { apiErrorMessage } from "../utils/format.js";
 
@@ -283,6 +284,8 @@ export default function Transactions() {
   const [splitIncludeMe, setSplitIncludeMe] = useState(false);
   const [splitSaving, setSplitSaving] = useState(false);
   const [splitLoading, setSplitLoading] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(false);
+  const [itemsTxn, setItemsTxn] = useState(null);
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadAccount, setUploadAccount] = useState("");
@@ -321,6 +324,10 @@ export default function Transactions() {
   const openEdit = (t) => {
     setEditing(t);
     setOpen(true);
+  };
+  const openItems = (t) => {
+    setItemsTxn(t);
+    setItemsOpen(true);
   };
 
   const openSplit = async (t) => {
@@ -633,6 +640,7 @@ export default function Transactions() {
               onEdit={openEdit}
               onDelete={remove}
               onSplit={openSplit}
+              onItems={openItems}
             />
             {items.length > 0 && (
               <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/60 px-4 py-3">
@@ -917,6 +925,37 @@ export default function Transactions() {
               {splitTotal.toFixed(2)} / {splitTarget.toFixed(2)}
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={itemsOpen}
+        onClose={() => {
+          setItemsOpen(false);
+          setItemsTxn(null);
+        }}
+        title={
+          itemsTxn
+            ? itemsTxn.txn_type === "transfer"
+              ? `Transfer: ${itemsTxn.description || "Transaction"}`
+              : `Items: ${itemsTxn.description || "Transaction"}`
+            : "Line items"
+        }
+        size="lg"
+      >
+        {itemsTxn && (
+          <TransactionItemsEditor
+            transaction={itemsTxn}
+            onCancel={() => {
+              setItemsOpen(false);
+              setItemsTxn(null);
+            }}
+            onSaved={() => {
+              setItemsOpen(false);
+              setItemsTxn(null);
+              refetch();
+            }}
+          />
         )}
       </Modal>
 

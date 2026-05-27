@@ -3,6 +3,7 @@ import {
   ChevronDown,
   MoreHorizontal,
   Pencil,
+  Receipt,
   Trash2,
   Users,
   X,
@@ -221,6 +222,7 @@ export default function TransactionItem({
   onEdit,
   onDelete,
   onSplit,
+  onItems,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [splitModalOpen, setSplitModalOpen] = useState(false);
@@ -379,6 +381,25 @@ export default function TransactionItem({
                     >
                       <Users className="h-4 w-4" />
                       Manage split
+                    </button>
+                  )}
+                  {!(txn.txn_type === "expense" && txn.purpose === "split") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onItems?.(txn);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-brand-700 hover:bg-brand-50"
+                    >
+                      <Receipt className="h-4 w-4" />
+                      {txn.txn_type === "transfer"
+                        ? (txn.items?.length ?? 0) > 0
+                          ? "Edit transfer person"
+                          : "Set transfer person"
+                        : (txn.items?.length ?? 0) > 0
+                        ? "Manage items"
+                        : "Add items"}
                     </button>
                   )}
                   <button

@@ -11,7 +11,6 @@ import {
   Loader2,
   MoreHorizontal,
   Plus,
-  Receipt,
   Search,
   Trash2,
   User,
@@ -25,8 +24,6 @@ import { listAccounts } from "../api/accounts.js";
 import {
   createCategory,
   createSubcategory,
-  listCategories,
-  listSubcategories,
 } from "../api/categories.js";
 import { createPerson, listPeople } from "../api/people.js";
 import {
@@ -36,7 +33,6 @@ import {
 import { resolveMediaUrl } from "../api/client.js";
 import CategoryIcon from "./CategoryIcon.jsx";
 import { apiErrorMessage } from "../utils/format.js";
-import { normalizeItemPeopleIds } from "../utils/peopleRefs.js";
 
 const ACCOUNT_ICON = {
   bank: Landmark,
@@ -304,30 +300,7 @@ function ItemFields({
     txnType === "expense" && participantIds.length > 0;
   return (
     <>
-      <div className="grid grid-cols-3 gap-3">
-        <div className="col-span-2">
-          <label className="label">Name</label>
-          <input
-            className="input"
-            placeholder="e.g. Bread"
-            value={it.name}
-            onChange={(e) => setItem(idx, { name: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="label">Amount</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            inputMode="decimal"
-            className="input"
-            value={it.amount}
-            onChange={(e) => setItem(idx, { amount: e.target.value })}
-            required
-          />
-        </div>
-      </div>
+      <div className="grid gap-3">
       <CategorySubcategoryFields
         it={it}
         idx={idx}
@@ -347,6 +320,21 @@ function ItemFields({
           setItem={setItem}
         />
       )}
+      </div>
+      
+      <div className="col-span-3">
+          <label className="label">Amount</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            inputMode="decimal"
+            className="input"
+            value={it.amount}
+            onChange={(e) => setItem(idx, { amount: e.target.value })}
+            required
+          />
+      </div>
     </>
   );
 }
@@ -599,7 +587,7 @@ function CategorySubcategoryFields({
   );
 }
 
-function PersonPickerField({
+export function PersonPickerField({
   value,
   onChange,
   people,
@@ -607,6 +595,7 @@ function PersonPickerField({
   placeholder = "Pick a person",
   allowEmpty = false,
   emptyLabel = "You (default)",
+  showInlineClear = true,
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -618,11 +607,11 @@ function PersonPickerField({
 
   useEffect(() => {
     if (value === "" || value == null) {
-      setQuery(allowEmpty ? emptyLabel : "");
+      setQuery("");
       return;
     }
     setQuery(selected?.name ?? "");
-  }, [value, selected, allowEmpty, emptyLabel]);
+  }, [value, selected]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -633,6 +622,15 @@ function PersonPickerField({
   const canCreate =
     query.trim() &&
     !people.some((p) => p.name.trim().toLowerCase() === query.trim().toLowerCase());
+
+  const hasSelection = value !== "" && value != null;
+  const showClear = showInlineClear && allowEmpty && hasSelection;
+
+  const clearSelection = () => {
+    onChange("");
+    setQuery("");
+    setOpen(false);
+  };
 
   return (
     <div className="relative">
@@ -653,9 +651,10 @@ function PersonPickerField({
           </span>
         )}
         <input
-          className={`input ${selected ? "pl-10" : ""}`}
+          className={`input ${selected ? "pl-10" : ""} ${showClear ? "pr-16" : ""}`}
           placeholder={placeholder}
           value={query}
+          readOnly={showClear}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onChange={(e) => {
@@ -669,6 +668,19 @@ function PersonPickerField({
             if (match) onChange(String(match.id));
           }}
         />
+        {showClear && (
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              clearSelection();
+            }}
+            className="absolute inset-y-0 right-1 flex items-center rounded-md px-2 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            title={`Clear — use ${emptyLabel}`}
+          >
+            Clear
+          </button>
+        )}
       </div>
       {open && (
         <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
@@ -678,9 +690,7 @@ function PersonPickerField({
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50"
               onMouseDown={(e) => {
                 e.preventDefault();
-                onChange("");
-                setQuery(emptyLabel);
-                setOpen(false);
+                clearSelection();
               }}
             >
               {emptyLabel}
@@ -736,7 +746,7 @@ function PersonPickerField({
   );
 }
 
-function ItemRowEditor({
+export function ItemRowEditor({
   it,
   idx,
   isPersonMode,
@@ -829,7 +839,7 @@ function ItemRowEditor({
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-const emptyItem = () => ({
+export const emptyItem = () => ({
   name: "",
   amount: "",
   category: "",
@@ -838,32 +848,9 @@ const emptyItem = () => ({
   people: [],
 });
 
-const detectBreakdownMode = (initial) => {
-  if (initial?.txn_type === "transfer") return "roundtrip";
-  return "items";
-};
-
-// Distribute `total` evenly across `items`, rounded to 2 dp. The last row
-// absorbs any rounding remainder so the splits always sum to exactly `total`.
-const distributeEqually = (items, totalLike) => {
-  const total = Number(totalLike) || 0;
-  const n = items.length;
-  if (n === 0) return items;
-  if (total <= 0) return items.map((it) => ({ ...it, amount: "" }));
-  const each = Math.floor((total / n) * 100) / 100;
-  const last = +(total - each * (n - 1)).toFixed(2);
-  return items.map((it, i) => ({
-    ...it,
-    amount: i === n - 1 ? last.toFixed(2) : each.toFixed(2),
-  }));
-};
-
 export default function TransactionForm({ initial, onSaved, onCancel }) {
   const [accounts, setAccounts] = useState([]);
   const [people, setPeople] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [subcategories, setSubcategories] = useState([]);
-
   const [form, setForm] = useState({
     account: initial?.account ?? "",
     paid_by: initial?.paid_by ?? "",
@@ -876,19 +863,9 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
     description: initial?.description ?? "",
     amount: initial?.amount ?? "",
     ref_no: initial?.ref_no ?? "",
-    breakdown_mode: detectBreakdownMode(initial),
-    items:
-      initial?.items?.map((it) => ({
-        ...emptyItem(),
-        ...it,
-        category: it.category ?? "",
-        subcategory: it.subcategory ?? "",
-        person: it.person ?? "",
-        people: normalizeItemPeopleIds(it),
-        amount: String(it.amount ?? ""),
-      })) ?? [],
   });
   const [saving, setSaving] = useState(false);
+  const [paidByPickerKey, setPaidByPickerKey] = useState(0);
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [accountSearch, setAccountSearch] = useState("");
   const [participantSearch, setParticipantSearch] = useState("");
@@ -896,40 +873,17 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
   useEffect(() => {
     (async () => {
       try {
-        const [a, p, c, s] = await Promise.all([
+        const [a, p] = await Promise.all([
           listAccounts({ page_size: 200 }),
           listPeople({ page_size: 200 }),
-          listCategories({ page_size: 200 }),
-          listSubcategories({ page_size: 500 }),
         ]);
         setAccounts(a?.results ?? a ?? []);
         setPeople(p?.results ?? p ?? []);
-        setCategories(c?.results ?? c ?? []);
-        setSubcategories(s?.results ?? s ?? []);
       } catch (e) {
         toast.error(apiErrorMessage(e));
       }
     })();
   }, []);
-
-  useEffect(() => {
-    const allowed = new Set(form.participants.map(String));
-    setForm((f) => ({
-      ...f,
-      items: f.items.map((it) => ({
-        ...it,
-        people: (Array.isArray(it.people) ? it.people : []).filter((id) =>
-          allowed.has(String(id))
-        ),
-      })),
-    }));
-  }, [form.participants]);
-
-  useEffect(() => {
-    if (form.txn_type !== "transfer" && form.breakdown_mode === "roundtrip") {
-      setForm((f) => ({ ...f, breakdown_mode: "items", items: [] }));
-    }
-  }, [form.txn_type, form.breakdown_mode]);
 
   useEffect(() => {
     if (form.txn_type === "transfer" && form.purpose !== "transfer") {
@@ -942,37 +896,10 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
   }, [form.txn_type, form.purpose]);
 
   useEffect(() => {
-    if (form.purpose === "transfer" && form.breakdown_mode !== "roundtrip") {
-      setForm((f) => ({ ...f, breakdown_mode: "roundtrip", items: [] }));
-      return;
-    }
-    if ((form.purpose === "personal" || form.purpose === "gift") && form.breakdown_mode !== "items") {
-      setForm((f) => ({ ...f, breakdown_mode: "items", items: [] }));
-      return;
-    }
-  }, [form.purpose, form.breakdown_mode]);
-
-  useEffect(() => {
     if (form.txn_type === "income" && !form.paid_by && people.length > 0) {
       setForm((f) => ({ ...f, paid_by: String(people[0].id) }));
     }
   }, [form.txn_type, form.paid_by, people]);
-
-  // Roundtrip semantics:
-  // - paid_by empty (You paid): each row's person is "who you gave to".
-  // - paid_by set (friend paid): treat each row as "you got from them" and
-  //   keep row person fixed to paid_by for consistency.
-  useEffect(() => {
-    if (form.txn_type !== "transfer") return;
-    if (form.breakdown_mode !== "roundtrip") return;
-    if (!form.paid_by) return;
-
-    const fixedPersonId = form.paid_by;
-    setForm((f) => ({
-      ...f,
-      items: (f.items || []).map((it) => ({ ...it, person: fixedPersonId })),
-    }));
-  }, [form.txn_type, form.breakdown_mode, form.paid_by]);
 
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const toggleParticipant = (personId) =>
@@ -986,58 +913,6 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
           : [...f.participants, id],
       };
     });
-  const isRoundtripMode = form.breakdown_mode === "roundtrip";
-  const isPersonMode = isRoundtripMode;
-  const setItem = (idx, patch) =>
-    setForm((f) => ({
-      ...f,
-      items: f.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)),
-    }));
-  const addItem = () =>
-    setForm((f) => {
-      const sharedCategory = f.items?.[0]?.category ?? "";
-      const sharedSubcategory = f.items?.[0]?.subcategory ?? "";
-      const sharedPeople = Array.isArray(f.items?.[0]?.people)
-        ? [...f.items[0].people]
-        : [];
-      const next = [
-        ...f.items,
-        {
-          ...emptyItem(),
-          category: sharedCategory,
-          subcategory: sharedSubcategory,
-          people: sharedPeople,
-        },
-      ];
-      return {
-        ...f,
-        items: next,
-      };
-    });
-  const removeItem = (idx) =>
-    setForm((f) => {
-      const next = f.items.filter((_, i) => i !== idx);
-      return {
-        ...f,
-        items: next,
-      };
-    });
-
-  // Switching modes wipes line items: an item-list row (e.g. "Bread, ₹40")
-  // doesn't translate to a person-share row and vice-versa, so we don't try
-  // to coerce them.
-  const setMode = (next) =>
-    setForm((f) => {
-      if (f.breakdown_mode === next) return f;
-      let nextPurpose = f.purpose;
-      if (next === "split" && f.txn_type === "expense") nextPurpose = "split";
-      if (next === "roundtrip" && f.txn_type === "transfer") nextPurpose = "transfer";
-      if (next === "items" && (f.purpose === "split" || f.purpose === "transfer")) {
-        nextPurpose = f.txn_type === "transfer" ? "transfer" : "personal";
-      }
-      return { ...f, breakdown_mode: next, purpose: nextPurpose, items: [] };
-    });
-
   const peopleById = useMemo(() => {
     const m = new Map();
     for (const p of people) m.set(String(p.id), p);
@@ -1075,20 +950,7 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
     return people.filter((p) => p.name.toLowerCase().includes(q));
   }, [people, participantSearch]);
 
-  const itemsTotal = useMemo(
-    () =>
-      form.items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0),
-    [form.items]
-  );
   const txnAmount = Number(form.amount) || 0;
-  const itemsValid =
-    form.items.length === 0 || Math.abs(itemsTotal - txnAmount) < 0.005;
-
-  const splitCategoryId = form.items?.[0]?.category ?? "";
-  const splitSubcategoryId = form.items?.[0]?.subcategory ?? "";
-  const subsForSplitCat = subcategories.filter(
-    (s) => String(s.category) === String(splitCategoryId)
-  );
 
   const submit = async (e) => {
     e.preventDefault();
@@ -1096,16 +958,6 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
     if (txnAmount <= 0) return toast.error("Amount must be > 0");
     if (form.txn_type === "income" && !form.paid_by)
       return toast.error("For income, select who paid you.");
-    if (
-      isRoundtripMode &&
-      form.items.some((it) => it.person === "" || it.person == null)
-    ) {
-      return toast.error("Pick a person for every roundtrip row");
-    }
-    if (!itemsValid)
-      return toast.error(
-        `${isPersonMode ? (isRoundtripMode ? "Roundtrip" : "Splits") : "Items"} total (${itemsTotal.toFixed(2)}) must equal amount (${txnAmount.toFixed(2)})`
-      );
 
     const payload = {
       account: Number(form.account),
@@ -1117,51 +969,15 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
       amount: String(txnAmount.toFixed(2)),
       ref_no: form.ref_no || "",
     };
-    if (form.items.length > 0) {
-      payload.items = form.items.map((it) => {
-        const out = {
-          name:
-            it.name ||
-            (isPersonMode
-              ? peopleById.get(String(it.person))?.name ?? ""
-              : ""),
-          amount: String(Number(it.amount).toFixed(2)),
-        };
-        if (isPersonMode) {
-          // Person-based modes (roundtrip): row is tied to a person.
-          out.person = Number(it.person);
-        } else {
-          // Item-list mode: row is a line item (name/category/subcategory).
-          if (it.category !== "") out.category = Number(it.category);
-          if (it.subcategory !== "") out.subcategory = Number(it.subcategory);
-          const shareIds = Array.from(
-            new Set(
-              (Array.isArray(it.people) ? it.people : [])
-                .map((id) => Number(id))
-                .filter((id) => Number.isFinite(id) && id > 0)
-            )
-          );
-          if (shareIds.length > 0) out.people = shareIds;
-        }
-        return out;
-      });
-    }
-    if (form.txn_type === "expense" && isPersonMode) {
-      const ids = Array.from(new Set(form.participants.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)));
-      const itemIds = form.items
-        .map((it) => Number(it.person))
-        .filter((id) => Number.isFinite(id) && id > 0);
-      const merged = Array.from(new Set([...ids, ...itemIds]));
-      if (merged.length > 0) payload.participants = merged;
-    } else if (form.txn_type === "expense") {
-      const ids = Array.from(new Set(form.participants.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)));
-      const itemShareIds = form.items.flatMap((it) =>
-        (Array.isArray(it.people) ? it.people : [])
-          .map((id) => Number(id))
-          .filter((id) => Number.isFinite(id) && id > 0)
+    if (form.txn_type === "expense") {
+      const ids = Array.from(
+        new Set(
+          form.participants
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0)
+        )
       );
-      const merged = Array.from(new Set([...ids, ...itemShareIds]));
-      if (merged.length > 0) payload.participants = merged;
+      if (ids.length > 0) payload.participants = ids;
     }
 
     setSaving(true);
@@ -1296,15 +1112,34 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
           <label className="label">
             Paid by <span className="font-normal text-slate-400">(optional)</span>
           </label>
-          <PersonPickerField
-            value={form.paid_by}
-            onChange={(val) => setField("paid_by", val)}
-            people={people}
-            setPeople={setPeople}
-            placeholder="Pick who paid"
-            allowEmpty={form.txn_type !== "income"}
-            emptyLabel="You (default)"
-          />
+          <div className="flex items-stretch gap-2">
+            <div className="min-w-0 flex-1">
+              <PersonPickerField
+                key={paidByPickerKey}
+                value={form.paid_by}
+                onChange={(val) => setField("paid_by", val)}
+                people={people}
+                setPeople={setPeople}
+                placeholder="Search who paid"
+                allowEmpty={form.txn_type !== "income"}
+                emptyLabel="You (default)"
+                showInlineClear={false}
+              />
+            </div>
+            {(form.txn_type !== "income" || form.paid_by) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setField("paid_by", "");
+                  setPaidByPickerKey((k) => k + 1);
+                }}
+                className="btn-secondary shrink-0 self-stretch px-3 text-sm"
+                title="Clear to search and pick someone else"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
         
         <div className="sm:col-span-6">
@@ -1498,18 +1333,6 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
             required
           />
         </div>
-        <div className="sm:col-span-2">
-          <label className="label">
-            Ref no.{" "}
-            <span className="font-normal text-slate-400">(optional)</span>
-          </label>
-          <input
-            className="input"
-            value={form.ref_no}
-            onChange={(e) => setField("ref_no", e.target.value)}
-            placeholder="UBR-9921"
-          />
-        </div>
         <div className="sm:col-span-6">
           <label className="label">Description</label>
           <input
@@ -1521,77 +1344,9 @@ export default function TransactionForm({ initial, onSaved, onCancel }) {
         </div>
       </div>
 
-      {/* Items / Roundtrip */}
-      <div>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
-            <div className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-slate-900 shadow-sm">
-              <Receipt className="h-3.5 w-3.5" />
-              {form.txn_type === "transfer" ? "Roundtrip" : "Items"}
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={addItem}
-              className="btn-secondary"
-              title={isPersonMode ? "Add person" : "Add item"}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <p className="text-slate-500">
-            {isRoundtripMode
-              ? "Roundtrip mode: add person-wise rows and amounts (you gave money or friend gave money)."
-              : form.purpose === "gift"
-              ? "Gift mode: no settlement is calculated for these items."
-              : form.txn_type === "transfer"
-              ? "Optional. For transfers, use roundtrip direction: you gave money to a friend or a friend gave money to you."
-              : "Optional. If used, items must sum to the transaction amount."}
-          </p>
-        </div>
-
-        {form.items.length > 0 && (
-          <div className="space-y-3">
-            {form.items.map((it, idx) => (
-              <ItemRowEditor
-                key={idx}
-                it={it}
-                idx={idx}
-                isPersonMode={isPersonMode}
-                peopleById={peopleById}
-                participantIds={form.participants}
-                txnType={form.txn_type}
-                people={people}
-                setPeople={setPeople}
-                setItem={setItem}
-                removeItem={removeItem}
-                categories={categories}
-                subcategories={subcategories}
-                setCategories={setCategories}
-                setSubcategories={setSubcategories}
-              />
-            ))}
-
-            {/* Total bar */}
-            <div
-              className={`sticky bottom-0 -mx-1 flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm shadow-sm backdrop-blur ${
-                itemsValid
-                  ? "border-emerald-200 bg-emerald-50/95 text-emerald-700"
-                  : "border-rose-200 bg-rose-50/95 text-rose-700"
-              }`}
-            >
-            
-              <span className="font-semibold tabular-nums">
-                {itemsTotal.toFixed(2)} / {txnAmount.toFixed(2)}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
+      <p className="text-xs text-slate-500">
+        Line items can be added later from the transaction list (Add items).
+      </p>
 
       <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-end">
         <button

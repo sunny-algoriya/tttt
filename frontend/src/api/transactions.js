@@ -21,6 +21,12 @@ export const getTransactionSplit = (id) =>
 export const updateTransactionSplit = (id, payload) =>
   api.put(`/transactions/${id}/split/`, payload).then((r) => r.data);
 
+export const getTransactionItems = (id) =>
+  api.get(`/transactions/${id}/items/`).then((r) => r.data);
+
+export const updateTransactionItems = (id, payload) =>
+  api.put(`/transactions/${id}/items/`, payload).then((r) => r.data);
+
 export const uploadTransactions = (file, accountId) => {
   const form = new FormData();
   form.append("file", file);

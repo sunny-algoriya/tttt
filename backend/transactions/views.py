@@ -17,7 +17,7 @@ from base_viewsets import BaseModelViewSet
 from ledger.services import post_transaction
 
 from .models import Split, SplitItem, Transaction, TransactionParticipant
-from .serializers import TransactionSerializer
+from .serializers import TransactionItemSerializer, TransactionSerializer
 
 
 class TransactionViewSet(BaseModelViewSet):
@@ -260,6 +260,62 @@ class TransactionViewSet(BaseModelViewSet):
 
         return Response({"detail": "Split saved."}, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=["get", "put"], url_path="items")
+    def items(self, request, pk=None):
+        txn = self.get_object()
+
+        if (
+            txn.txn_type == Transaction.TransactionType.EXPENSE
+            and txn.purpose == "split"
+        ):
+            return Response(
+                {"detail": "Use the split endpoint for split-expense transactions."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if request.method.lower() == "get":
+            item_rows = TransactionItemSerializer(
+                txn.items.all().order_by("id"),
+                many=True,
+                context={"request": request},
+            ).data
+            return Response(
+                {
+                    "transaction": txn.id,
+                    "amount": str(txn.amount),
+                    "txn_type": txn.txn_type,
+                    "purpose": txn.purpose,
+                    "paid_by": txn.paid_by_id,
+                    "participants": list(
+                        txn.participants.values_list("person_id", flat=True)
+                    ),
+                    "items": item_rows,
+                }
+            )
+
+        payload = request.data if isinstance(request.data, dict) else {}
+        item_rows = payload.get("items")
+        if not isinstance(item_rows, list):
+            return Response(
+                {"items": "Provide an items array."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        update_data = {"items": item_rows}
+        participants = payload.get("participants")
+        if participants is not None:
+            update_data["participants"] = participants
+
+        serializer = TransactionSerializer(
+            txn,
+            data=update_data,
+            partial=True,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"detail": "Items saved."}, status=status.HTTP_200_OK)
+
     @action(detail=False, methods=["post"], url_path="upload", parser_classes=[MultiPartParser])
     def upload(self, request):
         file = request.FILES.get("file")
@@ -345,6 +401,9 @@ class TransactionViewSet(BaseModelViewSet):
                     purpose=purpose,
                 )
                 txn.hash = txn.generate_hash()
+                if Transaction.objects.filter(hash=txn.hash).exists():
+                    errors.append({"row": row_num, "errors": ["Duplicate — already exists, skipped."]})
+                    continue
                 txn.save()
                 post_transaction(txn)
                 created.append(txn.pk)
