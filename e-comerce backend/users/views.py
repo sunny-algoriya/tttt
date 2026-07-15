@@ -38,6 +38,22 @@ class UserViewSet(BaseModelViewSet):
         data = serializer.data
         data["permissions"] = format_permissions_for_casl(permissions)
         return Response(data)
+
+    @action(detail=False, methods=["POST"], permission_classes=[AllowAny], authentication_classes=[])
+    def register(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "message": "User registered successfully",
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+                "user": self.get_serializer(user).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
     
     def get_queryset(self):
         queryset = super().get_queryset()

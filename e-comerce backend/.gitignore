@@ -39,6 +39,7 @@ media/
 
 # Environment & secrets
 .env
+.env.local
 .env.*
 !.env.example
 
@@ -68,3 +69,4 @@ dmypy.json
 *~
 .DS_Store
 Thumbs.db
+.env
